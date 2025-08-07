@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TRPG 伤害计算器 (单机版)</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            line-height: 1.6;
+            background-color: #f4f4f9;
+            color: #333;
+            margin: 0;
+            padding: 20px;
+        }
+        .container {
+            max-width: 600px;
+            margin: 0 auto;
+            background: #fff;
+            padding: 25px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+        }
+        h1, h2, h4, h5 {
+            text-align: center;
+            color: #444;
+        }
+        h1 { margin-bottom: 20px; }
+        #results-container h2 { margin-top: 0; }
+        .form-group {
+            margin-bottom: 15px;
+        }
+        label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: bold;
+            color: #555;
+        }
+        input[type="number"],
+        select {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            box-sizing: border-box;
+        }
+        button {
+            display: block;
+            width: 100%;
+            padding: 12px;
+            background-color: #007bff;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            font-size: 16px;
+            cursor: pointer;
+            transition: background-color 0.3s ease;
+        }
+        button:hover {
+            background-color: #0056b3;
+        }
+        button:disabled {
+            background-color: #cccccc;
+            cursor: not-allowed;
+        }
+        #results-container {
+            margin-top: 30px;
+            padding: 20px;
+            background-color: #fdfdfd;
+            border: 1px solid #e7e7e7;
+            border-radius: 8px;
+        }
+        #results-output ul {
+            list-style-type: none;
+            padding: 0;
+        }
+        #results-output li {
+            padding: 8px 0;
+            border-bottom: 1px solid #eee;
+        }
+        #results-output li:last-child {
+            border-bottom: none;
+        }
+        #results-output li strong {
+            color: #0056b3;
+        }
+        .error {
+            color: #d9534f;
+            font-weight: bold;
+            text-align: center;
+        }
+        .spinner {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #007bff;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+            margin: 20px auto;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>TRPG 伤害计算器 (单机版)</h1>
+
+        <form id="calculator-form">
+            <div class="form-group">
+                <label for="weapon-select">选择武器:</label>
+                <select id="weapon-select" name="weapon_id" required>
+                    <option value="">-- 请选择一把武器 --</option>
+                </select>
+            </div>
+
+            <div class="form-group">
+                <label for="attacker-bonus">攻击者总调整值:</label>
+                <input type="number" id="attacker-bonus" name="attacker_bonus" value="0" required>
+            </div>
+
+            <div class="form-group">
+                <label for="distance-type">选择射程:</label>
+                <select id="distance-type" name="distance_type" required>
+                    <option value="常规">常规射程 (DC 10)</option>
+                    <option value="远距">远距射程 (DC 15)</option>
+                </select>
+            </div>
+            
+            <div class="form-group" id="bullets-fired-group" style="display: none;">
+                <label for="bullets-fired">射击子弹数:</label>
+                <input type="number" id="bullets-fired" name="bullets_fired" min="1">
+            </div>
+
+            <!-- Weapon Features Section -->
+            <div id="weapon-features" style="border-top: 1px solid #eee; margin-top: 15px; padding-top: 15px; display: none;">
+                <h4>武器特性</h4>
+                <div class="form-group feature-group" id="feature-roll" style="display: none;">
+                    <label><input type="checkbox" id="feature-roll-toggle"> <strong>特性:</strong> 使用翻滚 (+5 命中)</label>
+                </div>
+                <div class="form-group feature-group" id="feature-charge" style="display: none;">
+                    <label for="feature-charge-level"><strong>特性:</strong> 蓄力等级</label>
+                    <input type="number" id="feature-charge-level" value="0" min="0">
+                </div>
+                <div class="form-group feature-group" id="feature-combo" style="display: none;">
+                    <label><input type="checkbox" id="feature-combo-toggle" checked> <strong>特性:</strong> 自动进行连击</label>
+                </div>
+                 <div class="form-group feature-group" id="feature-splash" style="display: none;">
+                    <label><input type="checkbox" id="feature-splash-toggle"> <strong>特性:</strong> 计算泼溅目标的伤害</label>
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label for="num-simulations">模拟攻击次数:</label>
+                <input type="number" id="num-simulations" name="num_simulations" value="1" min="1" required>
+            </div>
+
+            <button type="submit" id="calculate-btn">计算</button>
+        </form>
+
+        <div id="results-container" style="display: none;">
+            <h2 id="results-title"></h2>
+            <div id="loading-spinner" class="spinner" style="display: none;"></div>
+            <div id="results-output"></div>
+        </div>
+    </div>
+
+    <script>
+    // --- 武器数据直接嵌入 ---
+    const weaponsData = [
+        { id: 0, "武器类别": "射击枪", "常规伤害": "1d6+2", "攻击模式": "全自动射击", "射速": "20" },
+        { id: 1, "武器类别": "旋转枪", "常规伤害": "1d6", "攻击模式": "全自动射击", "射速": "30" },
+        { id: 2, "武器类别": "机动枪", "常规伤害": "1d6+2", "攻击模式": "全自动射击", "射速": "20", "特性": "翻滚" },
+        { id: 3, "武器类别": "蓄力狙击枪", "常规伤害": "1d8", "攻击模式": "非全自动射击", "射速": "3", "特性": "蓄力狙击" },
+        { id: 4, "武器类别": "防空伞", "常规伤害": "2d6", "攻击模式": "非全自动射击", "射速": "2" },
+        { id: 5, "武器类别": "泼桶", "常规伤害": "2d6+4", "攻击模式": "非全自动射击", "射速": "2", "特性": "墨汁泼溅" },
+        { id: 6, "武器类别": "爆破枪", "常规伤害": "3d10", "攻击模式": "非全自动射击", "射速": "1", "特性": "爆风" },
+        { id: 7, "武器类别": "画笔", "常规伤害": "1d6", "攻击模式": "近战武器", "射速": "近战武器", "特性": "连击" },
+        { id: 8, "武器类别": "滚筒", "常规伤害": "2d12", "攻击模式": "近战武器", "射速": "近战武器", "特性": "纵挥" },
+        { id: 9, "武器类别": "刮水刀", "常规伤害": "1d8", "攻击模式": "近战武器", "射速": "近战武器", "特性": "蓄力纵斩" },
+        { id: 10, "武器类别": "猎鱼弓", "常规伤害": "1d8", "攻击模式": "特殊（仅能三连发）", "射速": "3", "特性": "蓄力射击" }
+    ];
+
+    // --- JavaScript计算逻辑 ---
+
+    function parseDiceString(diceStr) {
+        const match = diceStr.match(/(\d+)d(\d+)(?:\+(\d+))?/);
+        if (!match) return { num: 0, sides: 0, bonus: 0 };
+        return { num: parseInt(match[1], 10), sides: parseInt(match[2], 10), bonus: match[3] ? parseInt(match[3], 10) : 0 };
+    }
+
+    function rollDice(dice) {
+        if (dice.num <= 0) return { total: dice.bonus, rolls: [], bonus: dice.bonus };
+        let total = 0;
+        const rolls = [];
+        for (let i = 0; i < dice.num; i++) {
+            const roll = Math.floor(Math.random() * dice.sides) + 1;
+            rolls.push(roll);
+            total += roll;
+        }
+        return { total: total + dice.bonus, rolls: rolls, bonus: dice.bonus };
+    }
+    
+    function performSingleAttack(weapon, attackerBonus, distanceType, bulletsFired, features) {
+        let currentBonus = attackerBonus;
+        if (features.roll) currentBonus += 5;
+        if (weapon.特性 === '连击' && features.comboRound > 0) currentBonus -= (3 * features.comboRound);
+        if (weapon.攻击模式.includes('三连发')) currentBonus += 3;
+        else if (weapon.攻击模式 === '全自动射击') currentBonus += Math.floor(bulletsFired / 10);
+
+        const dc = distanceType === '远距' ? 15 : 10;
+        const hitRoll = Math.floor(Math.random() * 10) + 1;
+        const totalHitValue = hitRoll + currentBonus;
+        const isHit = totalHitValue >= dc;
+        
+        const log = { hitRoll, totalHitValue, dc, isHit, totalDamage: 0, damageRolls: [], bulletsLanded: 0, specialDamage: 0, specialDamageType: '', appliedBonus: currentBonus };
+
+        let numHits = 0;
+        if (isHit) {
+            if (weapon.攻击模式 === '全自动射击') numHits = Math.min(1 + (totalHitValue - dc), bulletsFired);
+            else if (weapon.攻击模式.includes('三连发')) numHits = Math.floor(Math.random() * 3) + 1;
+            else numHits = 1;
+        }
+        log.bulletsLanded = numHits;
+
+        const baseDice = parseDiceString(weapon.常规伤害);
+        if (features.charge > 0) {
+            switch(weapon.特性) {
+                case '蓄力狙击': case '蓄力纵斩': baseDice.num += features.charge; baseDice.bonus += (features.charge * 2); break;
+                case '蓄力射击': baseDice.num += features.charge; break;
+            }
+        }
+        
+        let totalDamage = 0;
+        if (isHit) {
+            for (let i = 0; i < numHits; i++) {
+                const damageRoll = rollDice(baseDice);
+                totalDamage += damageRoll.total;
+                log.damageRolls.push(damageRoll);
+            }
+        }
+
+        if (isHit) {
+            if (weapon.特性 === '爆风' || (weapon.特性 === '蓄力射击' && baseDice.num >= 3)) {
+                log.specialDamage = Math.floor(totalDamage / 2);
+                log.specialDamageType = '爆风';
+            }
+        } else {
+            if (weapon.特性 === '纵挥') {
+                const splashRoll = rollDice(baseDice);
+                totalDamage = Math.floor(splashRoll.total / 2);
+                log.damageRolls.push(splashRoll); 
+                log.specialDamage = totalDamage;
+                log.specialDamageType = '溅射 (伤害减半)';
+            }
+        }
+
+        log.totalDamage = totalDamage;
+        return log;
+    }
+
+    function runSimulation(weapon, attackerBonus, distanceType, bulletsFired, numSimulations, features) {
+        if (numSimulations === 1) {
+            const results = [];
+            if (weapon.特性 === '连击' && features.combo) {
+                for(let i = 0; i < 10; i++) {
+                    const result = performSingleAttack(weapon, attackerBonus, distanceType, bulletsFired, {...features, comboRound: i});
+                    results.push(result);
+                    if (!result.isHit) break;
+                }
+                return { mode: 'log_multi', logs: results };
+            }
+            if (weapon.特性 === '墨汁泼溅' && features.splash) {
+                 return { mode: 'log_splash', logs: [performSingleAttack(weapon, attackerBonus, distanceType, bulletsFired, features), performSingleAttack(weapon, attackerBonus, distanceType, bulletsFired, features)] };
+            }
+            return { mode: 'log_single', log: performSingleAttack(weapon, attackerBonus, distanceType, bulletsFired, features) };
+        }
+
+        let totalDamage = 0, totalHitsCount = 0, totalBulletsLanded = 0;
+        let maxDamageSingleAttack = 0, minDamageSingleAttack = Infinity;
+
+        for (let i = 0; i < numSimulations; i++) {
+            let cycleDamage = 0, cycleBullets = 0, didHitInCycle = false;
+            
+            if (weapon.特性 === '连击' && features.combo) {
+                for(let j = 0; j < 10; j++) {
+                    const result = performSingleAttack(weapon, attackerBonus, distanceType, bulletsFired, {...features, comboRound: j});
+                    if (result.isHit) {
+                        if (!didHitInCycle) didHitInCycle = true;
+                        cycleDamage += result.totalDamage;
+                        cycleBullets += result.bulletsLanded;
+                    } else break;
+                }
+            } else if (weapon.特性 === '墨汁泼溅' && features.splash) {
+                [...Array(2)].forEach(() => {
+                    const result = performSingleAttack(weapon, attackerBonus, distanceType, bulletsFired, features);
+                    if(result.isHit) { didHitInCycle = true; cycleDamage += result.totalDamage; cycleBullets += result.bulletsLanded; }
+                });
+            } else {
+                const result = performSingleAttack(weapon, attackerBonus, distanceType, bulletsFired, features);
+                if (result.isHit || result.specialDamageType === '溅射') {
+                     if(result.isHit) didHitInCycle = true;
+                     cycleDamage = result.totalDamage + result.specialDamage;
+                     cycleBullets = result.bulletsLanded;
+                }
+            }
+
+            if (didHitInCycle || cycleDamage > 0) {
+                 if(didHitInCycle) totalHitsCount++;
+                 totalDamage += cycleDamage;
+                 totalBulletsLanded += cycleBullets;
+                 maxDamageSingleAttack = Math.max(maxDamageSingleAttack, cycleDamage);
+                 minDamageSingleAttack = Math.min(minDamageSingleAttack, cycleDamage);
+            } else {
+                minDamageSingleAttack = Math.min(minDamageSingleAttack, 0);
+            }
+        }
+        
+        if (totalDamage === 0) minDamageSingleAttack = 0;
+        const hitRate = numSimulations > 0 ? (totalHitsCount / numSimulations) * 100 : 0;
+        const avgDamagePerAttack = numSimulations > 0 ? totalDamage / numSimulations : 0;
+        const avgBulletsPerHitAttack = totalHitsCount > 0 ? totalBulletsLanded / totalHitsCount : 0;
+
+        return { mode: 'stats', stats: { "总模拟次数": numSimulations, "命中率 (%)": hitRate.toFixed(2), "造成的总伤害": totalDamage, "平均每次模拟的伤害": avgDamagePerAttack.toFixed(2), "单次模拟最高伤害": maxDamageSingleAttack, "单次模拟最低伤害": minDamageSingleAttack, "平均每次命中模拟的子弹数": avgBulletsPerHitAttack.toFixed(2) } };
+    }
+
+    document.addEventListener('DOMContentLoaded', function() {
+        const weaponSelect = document.getElementById('weapon-select');
+        const form = document.getElementById('calculator-form');
+        const resultsContainer = document.getElementById('results-container');
+        const resultsOutput = document.getElementById('results-output');
+        const bulletsFiredGroup = document.getElementById('bullets-fired-group');
+        const bulletsFiredInput = document.getElementById('bullets-fired');
+        const calculateBtn = document.getElementById('calculate-btn');
+        const loadingSpinner = document.getElementById('loading-spinner');
+        const resultsTitle = document.getElementById('results-title');
+        const weaponFeaturesContainer = document.getElementById('weapon-features');
+
+        const featureGroups = { roll: document.getElementById('feature-roll'), charge: document.getElementById('feature-charge'), combo: document.getElementById('feature-combo'), splash: document.getElementById('feature-splash') };
+        const featureToggles = { roll: document.getElementById('feature-roll-toggle'), charge: document.getElementById('feature-charge-level'), combo: document.getElementById('feature-combo-toggle'), splash: document.getElementById('feature-splash-toggle') };
+
+        weaponsData.forEach(weapon => {
+            const option = document.createElement('option');
+            option.value = weapon.id;
+            option.textContent = `${weapon.武器类别} (${weapon.常规伤害})`;
+            weaponSelect.appendChild(option);
+        });
+
+        weaponSelect.addEventListener('change', function() {
+            const selectedWeaponId = this.value;
+
+            // --- BUGFIX: Reset all feature states on change ---
+            featureToggles.roll.checked = false;
+            featureToggles.charge.value = 0;
+            featureToggles.combo.checked = true; // Default to on
+            featureToggles.splash.checked = false;
+            // --- End of BUGFIX ---
+
+            Object.values(featureGroups).forEach(g => g.style.display = 'none');
+            weaponFeaturesContainer.style.display = 'none';
+
+            if (!selectedWeaponId) {
+                bulletsFiredGroup.style.display = 'none';
+                return;
+            }
+
+            const weapon = weaponsData.find(w => w.id == selectedWeaponId);
+            if (weapon.攻击模式 === '全自动射击') {
+                const maxBullets = parseInt(weapon['射速'], 10);
+                bulletsFiredInput.max = maxBullets;
+                bulletsFiredInput.value = maxBullets;
+                bulletsFiredInput.placeholder = `1-${maxBullets}`;
+                bulletsFiredGroup.style.display = 'block';
+            } else {
+                bulletsFiredGroup.style.display = 'none';
+            }
+
+            if(weapon.特性) {
+                weaponFeaturesContainer.style.display = 'block';
+                switch (weapon.特性) {
+                    case '翻滚': featureGroups.roll.style.display = 'block'; break;
+                    case '蓄力狙击': case '蓄力纵斩': case '蓄力射击': featureGroups.charge.style.display = 'block'; break;
+                    case '连击': featureGroups.combo.style.display = 'block'; break;
+                    case '墨汁泼溅': featureGroups.splash.style.display = 'block'; break;
+                }
+            }
+        });
+
+        form.addEventListener('submit', function(event) {
+            event.preventDefault();
+            resultsContainer.style.display = 'block';
+            resultsOutput.innerHTML = '';
+            loadingSpinner.style.display = 'block';
+            calculateBtn.disabled = true;
+            calculateBtn.textContent = '计算中...';
+
+            setTimeout(() => {
+                try {
+                    const selectedWeaponId = weaponSelect.value;
+                    const weapon = weaponsData.find(w => w.id == selectedWeaponId);
+                    const attackerBonus = parseInt(document.getElementById('attacker-bonus').value, 10);
+                    const distanceType = document.getElementById('distance-type').value;
+                    const numSimulations = parseInt(document.getElementById('num-simulations').value, 10);
+                    
+                    const features = {
+                        roll: featureToggles.roll.checked,
+                        charge: parseInt(featureToggles.charge.value, 10) || 0,
+                        combo: featureToggles.combo.checked,
+                        splash: featureToggles.splash.checked,
+                    };
+
+                    let bulletsFired = 0;
+                    if (weapon.攻击模式 === '全自动射击') bulletsFired = parseInt(bulletsFiredInput.value, 10);
+                    else if (weapon.攻击模式.includes('三连发')) bulletsFired = 3;
+                    else bulletsFired = 1;
+
+                    if (!weapon || isNaN(attackerBonus) || isNaN(numSimulations)) throw new Error("输入参数无效，请检查。");
+
+                    const result = runSimulation(weapon, attackerBonus, distanceType, bulletsFired, numSimulations, features);
+                    loadingSpinner.style.display = 'none';
+                    resultsOutput.innerHTML = generateResultHtml(result);
+
+                } catch (error) {
+                    loadingSpinner.style.display = 'none';
+                    resultsOutput.innerHTML = `<p class="error">计算出错: ${error.message}</p>`;
+                    console.error(error);
+                } finally {
+                    calculateBtn.disabled = false;
+                    calculateBtn.textContent = '计算';
+                }
+            }, 50);
+        });
+
+        function generateResultHtml(result) {
+            let html = '';
+            if (result.mode === 'stats') {
+                resultsTitle.textContent = '模拟结果统计';
+                html += '<ul>';
+                for (const [key, value] of Object.entries(result.stats)) {
+                    html += `<li><strong>${key}:</strong> ${value}</li>`;
+                }
+                html += '</ul>';
+            } else {
+                resultsTitle.textContent = '单次攻击详情';
+                if(result.mode === 'log_single') {
+                     html += generateLogHtml(result.log);
+                } else if (result.mode === 'log_multi') {
+                    html += '<h4>连击过程:</h4>';
+                    result.logs.forEach((log, i) => {
+                        html += `<div style="border: 1px solid #ccc; padding: 10px; margin-bottom: 10px; border-radius: 5px;">`;
+                        html += `<h5>第 ${i+1} 次攻击 (调整值 ${log.appliedBonus >= 0 ? '+' : ''}${log.appliedBonus})</h5>`;
+                        html += generateLogHtml(log);
+                        html += `</div>`;
+                    });
+                     const totalComboDamage = result.logs.reduce((sum, log) => sum + log.totalDamage, 0);
+                     html += `<h4 style="text-align: right;">连击总伤害: ${totalComboDamage}</h4>`;
+                } else if (result.mode === 'log_splash') {
+                     html += '<h4>多目标攻击:</h4>';
+                     html += `<div style="display: flex; flex-wrap: wrap; gap: 20px;">`;
+                     html += `<div style="flex: 1; min-width: 250px; border: 1px solid #ccc; padding: 10px; border-radius: 5px;"><h5>主目标</h5>${generateLogHtml(result.logs[0])}</div>`;
+                     html += `<div style="flex: 1; min-width: 250px; border: 1px solid #ccc; padding: 10px; border-radius: 5px;"><h5>泼溅目标</h5>${generateLogHtml(result.logs[1])}</div>`;
+                     html += `</div>`;
+                     const totalSplashDamage = result.logs[0].totalDamage + result.logs[1].totalDamage;
+                     html += `<h4 style="text-align: right;">合计总伤害: ${totalSplashDamage}</h4>`;
+                }
+            }
+            return html;
+        }
+
+        function generateLogHtml(log) {
+            const hitColor = log.isHit ? 'green' : 'red';
+            let html = '<ul>';
+            html += `<li><strong>命中检定 (1d10):</strong> ${log.hitRoll}</li>`;
+            html += `<li><strong>总调整值:</strong> ${log.appliedBonus >= 0 ? '+' : ''}${log.appliedBonus}</li>`;
+            html += `<li><strong>最终结果:</strong> ${log.totalHitValue} vs <strong>DC ${log.dc}</strong></li>`;
+            html += `<li><strong>攻击结果:</strong> <span style="color: ${hitColor}; font-weight: bold;">${log.isHit ? '命中' : '未命中'}</span></li>`;
+            
+            if (log.isHit && log.bulletsLanded > 0) {
+                html += `<li><strong>命中子弹数:</strong> ${log.bulletsLanded}</li>`;
+            }
+            if(log.damageRolls.length > 0) {
+                html += '<li><strong>伤害详情:</strong></li><ul style="margin-left: 20px;">';
+                log.damageRolls.forEach((dmg, index) => {
+                    const bonusText = dmg.bonus > 0 ? ` + ${dmg.bonus}` : '';
+                    html += `<li>第 ${index + 1} 发: [${dmg.rolls.join(', ')}]${bonusText} = <strong>${dmg.total}</strong> 点伤害</li>`;
+                });
+                html += '</ul>';
+            }
+            // Show total damage only if it's a hit and there was damage.
+            if (log.isHit && log.totalDamage > 0) {
+                html += `<li><strong>最终总伤害:</strong> <strong style="font-size: 1.2em;">${log.totalDamage}</strong></li>`;
+            }
+            if (log.specialDamage > 0) {
+                 html += `<li><strong style="color: #007bff;">${log.specialDamageType}伤害:</strong> ${log.specialDamage}</li>`;
+            }
+            html += '</ul>';
+            return html;
+        }
+    });
+    </script>
+</body>
+</html>
